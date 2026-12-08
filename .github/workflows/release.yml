@@ -351,6 +351,13 @@ jobs:
           # A Git tag name is attacker-controllable (e.g. 'v1.2.3$(cmd)' is a
           # valid ref). Pass it in via env so it is DATA in a shell variable,
           # never rendered into the script body where it could inject.
+          #
+          # The value is also validated, because it flows on through step outputs
+          # (version -> zip name) that later steps read. Fail closed on anything
+          # but a plain vMAJOR.MINOR.PATCH tag; a different shape (a prerelease
+          # suffix, say) must be allowed here deliberately.
+          [[ "$TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]] \
+            || { echo "::error::tag is not vMAJOR.MINOR.PATCH; refusing to sign"; exit 1; }
           echo "tag=$TAG"          >> "$GITHUB_OUTPUT"
           echo "version=${TAG#v}"  >> "$GITHUB_OUTPUT"
 
@@ -490,8 +497,9 @@ jobs:
         env:
           VERSION: ${{ steps.ver.outputs.version }}
           TAG: ${{ steps.ver.outputs.tag }}
+          ZIP: ${{ steps.pkg.outputs.zip }}
         run: |
-          zip="${{ steps.pkg.outputs.zip }}"
+          zip="$ZIP"
           sha="$(shasum -a 256 "$zip" | awk '{print $1}')"
           # `shasum -c` reads "<sha>  <path>"; keep the bare filename so the publish
           # job can verify the downloaded artifact from its own working directory.
@@ -547,6 +555,9 @@ jobs:
         env:
           TAG: ${{ github.ref_name }}
         run: |
+          # Same fail-closed shape check as the signing job's version step.
+          [[ "$TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]] \
+            || { echo "::error::tag is not vMAJOR.MINOR.PATCH; refusing to publish"; exit 1; }
           echo "tag=$TAG"          >> "$GITHUB_OUTPUT"
           echo "version=${TAG#v}"  >> "$GITHUB_OUTPUT"
 
