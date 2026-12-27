@@ -743,6 +743,7 @@ jobs:
       # anything made public — so a key/seed/monotonicity/generator failure never
       # leaves a public "latest" release pointing at an absent or stale feed.
       - name: Create / update the GitHub Release
+        id: publish_release
         env:
           TAG: ${{ steps.ver.outputs.tag }}
           ZIP: ${{ steps.bind.outputs.zip }}
@@ -833,3 +834,20 @@ jobs:
           test "$ok" = "1" || { echo "::error::client feed did not become byte-identical to the generated appcast at ${feedurl}"; exit 1; }
           printf '%s' "$SPARKLE_ED_PRIVATE_KEY" | python3 scripts/verify-appcast.py "$served" --feed-only
           echo "Client-facing feed verified (byte-identical + signed) at ${feedurl}"
+
+      # Dispatch directly because the release is created with GITHUB_TOKEN.
+      # Keep this independent of post-publication feed checks. Never repeat
+      # publication to retry Homebrew. Use the tap's Run workflow button.
+      - name: Request Homebrew update for the published release
+        if: always() && !cancelled() && steps.publish_release.outcome == 'success'
+        env:
+          GH_TOKEN: ${{ secrets.HOMEBREW_TAP_ACTIONS_TOKEN }}
+          TAG: ${{ steps.ver.outputs.tag }}
+        run: |
+          tap=bcourbage/homebrew-tap
+          retry="Run https://github.com/$tap/actions/workflows/bump-cask.yml manually."
+          if [ -z "$GH_TOKEN" ]; then
+            echo "::warning::Set HOMEBREW_TAP_ACTIONS_TOKEN in release-publish with Actions write on $tap. $retry"
+          elif ! gh workflow run bump-cask.yml --repo "$tap" --ref main; then
+            echo "::warning::Homebrew dispatch failed for $TAG. $retry"
+          fi
